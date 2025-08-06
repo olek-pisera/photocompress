@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""
+compress.py
+
+A Python script to resize and iteratively compress large TIFF images
+to a target file size of 2 MB, designed for 35 mm scans.
+
+Requirements:
+    pip install pillow
+
+Usage:
+    1. Save this script as compress.py
+    2. In WSL, navigate (cd) to the directory where you saved compress.py.
+    3. Run: python compress.py
+
+"""
+
+import os
+from PIL import Image
+
+# ---------------------------
+# Configuration
+# ---------------------------
+
+# Source folder (35 mm pictures)
+SOURCE_FOLDER = r"/mnt/c/Users/olekp/Pictures/2025_07_22_Palermo_Krakow_Lodz/edit/35mm"
+
+# Destination folder
+DEST_FOLDER = r"/mnt/c/Users/olekp/Pictures/2025_07_22_Palermo_Krakow_Lodz"
+
+# Target file size in bytes for 2 MB
+TARGET_SIZE = 2 * 1024 * 1024  # 2 MB
+
+# Maximum dimension for resizing (e.g., 4000 px on the longest side)
+MAX_DIMENSION = 4000
+
+# Iterative compression settings
+INITIAL_QUALITY = 95
+QUALITY_DECREMENT = 5
+MIN_QUALITY = 10  # won't go below this
+
+# ---------------------------
+# Helper Functions
+# ---------------------------
+
+def resize_if_needed(img: Image.Image, max_dim: int) -> Image.Image:
+    """
+    Resizes the image if its width or height exceeds max_dim.
+    Maintains aspect ratio.
+    """
+    width, height = img.size
+    if width > max_dim or height > max_dim:
+        # Calculate new dimensions, preserving aspect ratio
+        ratio = min(max_dim / width, max_dim / height)
+        new_width = int(width * ratio)
+        new_height = int(height * ratio)
+        img = img.resize((new_width, new_height), Image.LANCZOS)
+    return img
+
+def iterative_compress(
+    img: Image.Image, 
+    output_path: str, 
+    max_size: int,
+    initial_quality: int = 95, 
+    decrement: int = 5, 
+    min_quality: int = 10
+):
+    """
+    Iteratively compresses the image as JPEG, reducing quality in steps
+    until the file size is under max_size or quality hits min_quality.
+    """
+    quality = initial_quality
+    temp_path = output_path + ".temp.jpg"
+
+    while True:
+        # Save at current quality
+        img.save(temp_path, "JPEG", quality=quality)
+
+        # Check file size
+        current_size = os.path.getsize(temp_path)
+        if current_size <= max_size or quality <= min_quality:
+            # Move temp to final
+            os.replace(temp_path, output_path)
+            print(f"  -> Final quality: {quality}, size: {current_size // 1024} KB")
+            break
+        else:
+            quality -= decrement
+
+def process_35mm_images():
+    """
+    Processes all .tif or .tiff files in the 35 mm folder, resizing and
+    compressing them iteratively, then saving to the destination folder.
+    """
+    # Check that source folder exists
+    if not os.path.isdir(SOURCE_FOLDER):
+        print(f"Source folder does not exist or is not accessible: {SOURCE_FOLDER}")
+        return
+
+    # Ensure destination folder exists
+    os.makedirs(DEST_FOLDER, exist_ok=True)
+
+    for file_name in os.listdir(SOURCE_FOLDER):
+        # Only process TIF/TIFF files
+        if file_name.lower().endswith(".tif") or file_name.lower().endswith(".tiff"):
+            source_path = os.path.join(SOURCE_FOLDER, file_name)
+            base_name, _ = os.path.splitext(file_name)
+            output_name = f"{base_name}_compressed.jpg"
+            output_path = os.path.join(DEST_FOLDER, output_name)
+
+            print(f"Processing: {source_path}")
+            try:
+                with Image.open(source_path) as img:
+                    # Resize
+                    img = resize_if_needed(img, MAX_DIMENSION)
+                    # Iterative compression
+                    iterative_compress(
+                        img=img,
+                        output_path=output_path,
+                        max_size=TARGET_SIZE,
+                        initial_quality=INITIAL_QUALITY,
+                        decrement=QUALITY_DECREMENT,
+                        min_quality=MIN_QUALITY
+                    )
+            except Exception as e:
+                print(f"  -> Error processing {file_name}: {e}")
+
+def main():
+    print("Starting compression of 35 mm TIFF images...")
+    process_35mm_images()
+    print("Compression completed.")
+
+if __name__ == "__main__":
+    main()
